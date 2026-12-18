@@ -4,6 +4,8 @@
 @tailwind components;
 @tailwind utilities;
 
+@keyframes ac-slide { from { transform: translateX(-100%); } to { transform: none; } }
+
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body, #root { height: 100%; }
 body {
@@ -271,3 +273,88 @@ footer {
   .drawer { padding: 28px 22px 50px; }
   .kpi-grid { grid-template-columns: 1fr 1fr; }
 }
+
+/* Frosted material for the centre card's dropdown bar. */
+.ac-glass {
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  box-shadow: var(--shadow-soft), inset 0 1px 0 color-mix(in srgb, var(--surface) 70%, transparent);
+}
+@media (prefers-reduced-transparency: reduce) { .ac-glass { background: var(--surface); backdrop-filter: none; } }
+@keyframes ac-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+
+/* Warm wash behind the headline number. */
+.ac-hero { background-image: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--gold) 16%, transparent), transparent 60%); }
+
+/* God View: the dashboard's own ivory and gold, with a warm backlight behind raised glass cards and fine gold frames. */
+.ac-lux {
+  --lux-1: #E9D18C; --lux-2: #D6B563; --lux-3: #BB9142; --lux-4: #94722F; --lux-5: #6F5524;
+  --gilt-top: #D9B65A; --gilt-bottom: #8F6B2D;
+  /* Lining figures: old-style numerals make 1, 3 and 5 hard to tell apart at a glance. */
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: 'lnum' 1, 'tnum' 1;
+  background:
+    radial-gradient(60rem 24rem at 50% -4%, color-mix(in srgb, var(--gold) 26%, transparent), transparent 70%),
+    radial-gradient(30rem 22rem at 0% 100%, color-mix(in srgb, var(--gold) 12%, transparent), transparent 70%),
+    radial-gradient(30rem 22rem at 100% 70%, color-mix(in srgb, var(--gold) 12%, transparent), transparent 70%);
+}
+[data-theme="dark"] .ac-lux { --lux-1: #F0DFAE; --lux-2: #DDBF6C; --lux-3: #BD964B; --lux-4: #94733A; --lux-5: #6E562C; --gilt-top: #F0DFAE; --gilt-bottom: #C9A04A; }
+.ac-neo {
+  --r: 26px;
+  position: relative;
+  border-radius: var(--r);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--surface) 92%, transparent), color-mix(in srgb, var(--bg-soft) 78%, transparent));
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid color-mix(in srgb, var(--gold) 42%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--surface) 80%, transparent) inset, 0 0 46px -10px color-mix(in srgb, var(--gold) 48%, transparent), 0 22px 40px -24px color-mix(in srgb, var(--ink) 30%, transparent);
+  transition: border-color .2s, box-shadow .2s, transform .2s;
+}
+button.ac-neo:hover { border-color: var(--gold); box-shadow: 0 0 0 1px color-mix(in srgb, var(--surface) 80%, transparent) inset, 0 0 64px -6px color-mix(in srgb, var(--gold) 68%, transparent), 0 26px 44px -24px color-mix(in srgb, var(--ink) 34%, transparent); }
+.ac-frame::before {
+  content: ''; position: absolute; inset: 6px; pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--gold) 34%, transparent);
+  border-radius: calc(var(--r) - 6px);
+}
+.ac-inset {
+  background: color-mix(in srgb, var(--bg-soft) 85%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gold) 20%, transparent);
+  box-shadow: inset 0 2px 6px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.ac-medal {
+  color: var(--surface);
+  background: linear-gradient(145deg, var(--lux-1), var(--lux-4));
+  border: 1px solid color-mix(in srgb, var(--gold) 80%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 16%, transparent), 0 0 22px -4px color-mix(in srgb, var(--gold) 70%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.ac-gilt { background: linear-gradient(180deg, var(--gilt-top), var(--gilt-bottom)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 18px color-mix(in srgb, var(--gold) 40%, transparent)); }
+@media (prefers-reduced-transparency: reduce) { .ac-neo, .ac-inset { backdrop-filter: none; } }
+
+/* The page behind a pop-up, frosted so the card reads clearly. */
+.ac-backdrop {
+  background: rgba(20, 16, 10, 0.28);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+@media (prefers-reduced-transparency: reduce) { .ac-backdrop { background: rgba(20, 16, 10, 0.6); backdrop-filter: none; } }
+
+/* Demo Data Abstraction: a frosted veil over a feature still being built, with a soft blue glowing button. */
+.ac-veil {
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sky) 35%, transparent);
+  -webkit-backdrop-filter: blur(7px) saturate(140%);
+  backdrop-filter: blur(7px) saturate(140%);
+}
+.ac-demo-cta {
+  background: var(--sky-soft);
+  color: var(--sky-ink);
+  border: 1px solid var(--sky);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--sky) 60%, transparent);
+  animation: ac-glow 2.6s ease-in-out infinite;
+}
+@keyframes ac-glow {
+  50% { box-shadow: 0 0 26px 4px color-mix(in srgb, var(--sky) 70%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .ac-demo-cta { animation: none; } }

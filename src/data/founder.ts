@@ -218,11 +218,16 @@ export function stockView(stock: SheetRow[], outletId: string): StockView | null
 
 export const RATING_LISTINGS: Record<string, string[]> = {
   basque: ['Basque'],
-  kampai: ['Kampai Aerocity', 'Kampai DLF Promenade'],
-  embassyR: ['Embassy Elan Epic', 'Embassy Promenade Mall'],
+  kampai: ['Kampai Aerocity'],
+  elan: ['Embassy Elan Epic'],
+  vasantkunj: ['Embassy Promenade Mall'],
   embassyC: ['Embassy Catering Udyog Vihar'],
 }
-export const REVIEW_BUSINESS: Record<string, string | undefined> = { basque: 'Basque', kampai: 'Kampai', embassyR: 'Embassy', embassyC: undefined }
+/** Locations taken off the dashboard: their sheet rows are dropped as soon as they are read. */
+export const REMOVED_LOCATIONS = /dlf\s*promenade/i
+export const isRemovedRow = (r: SheetRow) => [r.business, r.listing, r.location].some((v) => REMOVED_LOCATIONS.test(v ?? ''))
+
+export const REVIEW_BUSINESS: Record<string, string | undefined> = { basque: 'Basque', kampai: 'Kampai', embassyC: undefined }
 
 export interface RatingView { listing: string; latest: number; count: number; date: string; first: number; firstDate: string; weekAgo: number | null; countWeekAgo: number | null; series: number[] }
 
@@ -292,6 +297,9 @@ export const THRESHOLD_KEYS: { key: string; label: string; unit: string }[] = [
   { key: 'min_service_completion_pct', label: 'Lowest service report completion', unit: '%' },
   { key: 'max_purchase_pct', label: 'Highest purchases as % of net sales', unit: '%' },
   { key: 'max_open_payables', label: 'Highest open supplier payables', unit: 'INR' },
+  { key: 'max_cost_per_lead', label: 'Highest cost per lead this month', unit: 'INR' },
+  { key: 'max_missed_reports_7d', label: 'Most missed service reports in 7 days', unit: 'reports' },
+  { key: 'max_empty_event_nights_7d', label: 'Most event-free nights in the next 7', unit: 'nights' },
 ]
 
 export function parseThresholds(rows: SheetRow[]): Record<string, number> {
@@ -311,6 +319,9 @@ export interface AlertInput {
   margin: MarginResult | null
   pay: Payables | null
   financeAsOf?: string | null
+  costPerLead?: number | null
+  missedReports?: number | null
+  emptyNights?: number | null
 }
 
 const dow = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay()
@@ -346,7 +357,7 @@ export function buildAlerts(i: AlertInput): Alert[] {
     }
   }
   if (t.min_google_rating != null)
-    for (const r of i.ratings) if (r.latest < t.min_google_rating) out.push({ key: `rating-${r.listing}`, severity: 'warn', text: `${r.listing} Google rating is ${r.latest.toFixed(1)}, under your ${t.min_google_rating} limit.` })
+    for (const r of i.ratings) if (r.latest < t.min_google_rating) out.push({ key: `rating-${r.listing}`, severity: 'warn', text: `${r.listing} Google rating is ${r.latest.toFixed(1)}, under the set limit of ${t.min_google_rating}.` })
   if (t.max_absent_pct != null && i.attendance.length) {
     const date = i.attendance.map((r) => r.date_ist).sort().pop()
     const rows = i.attendance.filter((r) => r.date_ist === date)
@@ -364,6 +375,12 @@ export function buildAlerts(i: AlertInput): Alert[] {
   if (t.max_purchase_pct != null && i.margin?.purchasePct != null && i.margin.coverageOk && i.margin.purchasePct > t.max_purchase_pct)
     out.push({ key: 'purchase-pct', severity: 'warn', text: `Purchases are ${i.margin.purchasePct.toFixed(0)}% of net sales (${i.margin.start} to ${i.margin.end}).` })
   if (t.max_open_payables != null && i.pay && i.pay.invoiceOutstanding > t.max_open_payables)
-    out.push({ key: 'payables', severity: 'warn', text: `Open supplier payables are above your limit.` })
+    out.push({ key: 'payables', severity: 'warn', text: `Open supplier payables are above the set limit.` })
+  if (t.max_cost_per_lead != null && i.costPerLead != null && i.costPerLead > t.max_cost_per_lead)
+    out.push({ key: 'cpl', severity: 'warn', text: `Cost per lead this month is ₹${Math.round(i.costPerLead).toLocaleString('en-IN')}, over the set limit.` })
+  if (t.max_missed_reports_7d != null && i.missedReports != null && i.missedReports > t.max_missed_reports_7d)
+    out.push({ key: 'missed-reports', severity: 'warn', text: `${i.missedReports} service reports missed in the last 7 days.` })
+  if (t.max_empty_event_nights_7d != null && i.emptyNights != null && i.emptyNights > t.max_empty_event_nights_7d)
+    out.push({ key: 'empty-nights', severity: 'warn', text: `${i.emptyNights} of the next 7 nights have no event.` })
   return out
 }

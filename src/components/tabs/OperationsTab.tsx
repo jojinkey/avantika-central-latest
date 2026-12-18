@@ -1,0 +1,169 @@
+import type { CompanyId } from '../../data/types'
+import { useSheet } from '../../context/SheetContext'
+import { useFounderData } from '../../hooks/useFounderData'
+import { istToday } from '../../data/sheet'
+import { outletAlerts } from '../../data/outletAlerts'
+import { OUTLET_LIST, RESTAURANTS, amount, datesBetween, dayCount, forOutlet, lastDays, namesWith, outletKey, personDays, rangeCounts, reportState, reportsByType, shortDate } from '../../data/feeds'
+import type { ReportState } from '../../data/feeds'
+import { Card, Empty, LABEL, Lines, Stat, Table, feedGap } from '../ui'
+import type { TabProps } from './GroupTab'
+
+const SEND_ATT = 'an HRAttendance tab (date, outlet_id, staff_name, role, clock_in, clock_out, status)'
+const SEND_ROSTER = 'an HRRoster tab (date, outlet_id, role, shift_start, shift_end, staff_name, status)'
+const SEND_REPORTS = 'a ServiceReports tab (date, outlet_id, report as Opening, Closing, Briefing or Incident, status as filled or missed)'
+const CELL: Record<ReportState, { mark: string; cls: string }> = {
+  submitted: { mark: '✓', cls: 'bg-[var(--sage-soft)] text-[var(--ink)]' },
+  missed: { mark: '✕', cls: 'bg-[var(--crimson)] text-[var(--surface)]' },
+  awaiting: { mark: '…', cls: 'bg-[var(--gold-soft)] text-[var(--ink)]' },
+  none: { mark: '·', cls: 'bg-[var(--bg-soft)] text-[var(--ink-faint)]' },
+}
+
+export function OperationsTab({ feeds, outlet, today, range, onOpenFounderDesk }: TabProps & { onOpenFounderDesk: (id: CompanyId) => void }) {
+  const { days, sys } = useSheet()
+  const { data: founder, loading } = useFounderData()
+  const outlets = RESTAURANTS.filter((o) => outlet === 'all' || o.key === outlet)
+  const people = personDays(feeds.attendance.rows, feeds.roster.rows, today)
+  const counts = sys.SysAttendanceDaily ?? []
+  const service = sys.SysServiceDaily ?? []
+  const dates = datesBetween(range.start, range.end)
+  const oneDay = dates.length === 1
+  const when = oneDay ? shortDate(range.end) : `${shortDate(range.start)} to ${shortDate(range.end)}`
+  const trend = dates.length > 1 ? dates : lastDays(range.end, 14)
+  const grid = dates.slice(-14)
+  const rosterGap = feedGap(feeds.roster, SEND_ROSTER)
+  const attGap = feedGap(feeds.attendance, SEND_ATT)
+  const scheduled = (key: string) => feeds.roster.rows.filter((r) => r.date >= range.start && r.date <= range.end && outletKey(r.outlet_id) === key).length
+  const inRange = people.filter((p) => p.date >= range.start && p.date <= range.end)
+  const filed = service.filter((r) => r.date_ist >= range.start && r.date_ist <= range.end && outlets.some((o) => o.key === outletKey(r.outlet)))
+  const totalOf = (k: 'submitted' | 'missed') => (filed.length ? filed.reduce((t, r) => t + (amount(r[k]) ?? 0), 0) : null)
+  const types = reportsByType(feeds.reports.rows, outlet, range.start, range.end)
+  const typeGap = feedGap(feeds.reports, SEND_REPORTS)
+  const managers = forOutlet(feeds.attendance.rows, outlet).filter((r) => /manager/i.test(r.role ?? '') && r.staff_name)
+  const managerKeys = [...new Set(managers.map((r) => `${outletKey(r.outlet_id)}|${r.staff_name.trim()}`))]
+  const alerts = outlets.flatMap((o) =>
+    outletAlerts(o.key, { founder, days, sys, today: istToday(), spend: feeds.spend.rows, leads: feeds.leads.rows, events: feeds.events.rows })
+      .filter((a) => a.severity === 'warn')
+      .map((a) => ({ ...a, outlet: o })),
+  )
+
+  return (
+    <>
+      <Card title="Manpower" sub={oneDay ? `Staff on ${when}.` : `${when}. Scheduled, present, late and absent count shifts.`}>
+        {rosterGap && <div className="mb-3"><Empty>Roster is not connected, so scheduled shifts are not shown. {rosterGap}</Empty></div>}
+        {outlets.map((o) => {
+          const d = rangeCounts(o.key, dates, people, counts)
+          const show = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString('en-IN'))
+          return (
+            <div key={o.key}>
+              {outlets.length > 1 && <p className="mt-3 mb-1 text-xs font-semibold text-[var(--ink)]">{o.label}</p>}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <Stat v={show(d?.staff)} l="Total" />
+                <Stat v={show(scheduled(o.key) || null)} l="Scheduled shifts" />
+                <Stat v={show(d?.present)} l="Present" />
+                <Stat v={show(d?.late)} l="Late" />
+                <Stat v={show(d?.absent)} l="Absent" />
+              </div>
+            </div>
+          )
+        })}
+        <p className={`mt-4 mb-1 ${LABEL}`}>Present per day</p>
+        {outlets.some((o) => trend.some((d) => dayCount(o.key, d, people, counts))) ? (
+          <Lines dates={trend.map(shortDate)} series={outlets.map((o) => ({ label: o.label, color: o.color, values: trend.map((d) => dayCount(o.key, d, people, counts)?.present ?? null) }))} />
+        ) : <Empty>No attendance for these dates: send daily GeoAttend counts or {SEND_ATT}.</Empty>}
+      </Card>
+
+      <Card title="Present, late and absent" sub={`Names, ${when}.`}>
+        <div className="space-y-3">
+          {outlets.map((o) => {
+            const mine = inRange.filter((p) => p.outlet === o.key)
+            const groups = [['Present', namesWith(mine, 'present')], ['Late', namesWith(mine, 'late')], ['Absent', namesWith(mine, 'absent')]] as const
+            return (
+              <div key={o.key} className="rounded-2xl bg-[var(--bg-soft)] px-4 py-3 text-xs text-[var(--ink-soft)]">
+                <p className="font-semibold text-[var(--ink)]">{o.label}</p>
+                {mine.length ? (
+                  <div className="mt-2 grid gap-3 md:grid-cols-3">
+                    {groups.map(([label, names]) => (
+                      <div key={label}>
+                        <p className={LABEL}>{label} ({names.length} {names.length === 1 ? 'person' : 'people'})</p>
+                        <p className="mt-1 text-[var(--ink)]">{names.join(', ') || 'None'}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="mt-1">No named attendance for these dates: send {SEND_ATT}.</p>}
+              </div>
+            )
+          })}
+        </div>
+      </Card>
+
+      <Card title="Managers" sub="Last clock-in and clock-out, for anyone whose role contains “manager”." empty={attGap ?? (managerKeys.length ? undefined : 'No attendance row has a role containing “manager”.')}>
+        <Table
+          head={['Name', 'Outlet', 'Last clock-in', 'Last clock-out', 'Status']}
+          rows={managerKeys.map((k) => {
+            const [key, name] = k.split('|')
+            const mine = managers.filter((r) => `${outletKey(r.outlet_id)}|${r.staff_name.trim()}` === k).sort((a, b) => b.date.localeCompare(a.date))
+            const lastIn = mine.find((r) => r.clock_in)
+            const lastOut = mine.find((r) => r.clock_out)
+            const now = mine.find((r) => r.date === today)
+            const status = !now?.clock_in ? 'not clocked today' : now.clock_out ? 'out' : 'in'
+            return [
+              name,
+              OUTLET_LIST.find((o) => o.key === key)?.label ?? '—',
+              lastIn ? `${shortDate(lastIn.date)} ${lastIn.clock_in}` : '—',
+              lastOut ? `${shortDate(lastOut.date)} ${lastOut.clock_out}` : '—',
+              <span className={`whitespace-nowrap rounded-full px-2 py-1 text-[10px] uppercase tracking-[0.12em] ${status === 'in' ? 'bg-[var(--sage-soft)]' : status === 'out' ? 'bg-[var(--bg-soft)]' : 'bg-[var(--gold-soft)]'}`}>{status}</span>,
+            ]
+          })}
+        />
+      </Card>
+
+      <Card title="Service reports" sub={`Filled and missed, ${when}.`}>
+        <div className="grid grid-cols-2 gap-3">
+          <Stat v={totalOf('submitted')?.toLocaleString('en-IN') ?? '—'} l="Filled" />
+          <Stat v={totalOf('missed')?.toLocaleString('en-IN') ?? '—'} l="Missed" />
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {types.map((t) => (
+            <div key={t.type} className="rounded-2xl border border-[var(--line)] px-4 py-3">
+              <p className="text-sm font-semibold text-[var(--ink)]">{t.type}</p>
+              <p className="mt-2 flex items-baseline gap-4 text-xs text-[var(--ink-soft)]">
+                <span><b className="text-xl tabular-nums text-[var(--sage)]">{t.filled ?? '—'}</b> filled</span>
+                <span><b className="text-xl tabular-nums text-[var(--crimson)]">{t.missed ?? '—'}</b> missed</span>
+              </p>
+            </div>
+          ))}
+        </div>
+        {(typeGap || types.every((t) => t.filled === null)) && <div className="mt-3"><Empty>{typeGap ?? `No report-wise rows for these dates: send ${SEND_REPORTS}.`}</Empty></div>}
+
+        <p className={`mt-4 ${LABEL}`}>Day by day{dates.length > grid.length ? ', last 14 days of the range' : ''}. ✓ submitted, ✕ missed, … awaiting, · no record.</p>
+        <div className="mt-2 space-y-2">
+          {outlets.map((o) => (
+            <div key={o.key} className="flex flex-wrap items-center gap-3 text-xs text-[var(--ink-soft)]">
+              <span className="w-36">{o.label}</span>
+              <div className="flex flex-wrap gap-1">
+                {grid.map((d) => {
+                  const r = reportState(service, o.key, d)
+                  return <span key={d} title={`${shortDate(d)}: ${r.note}`} aria-label={`${shortDate(d)} ${r.state}`} className={`flex h-5 w-5 items-center justify-center rounded ${CELL[r.state].cls}`}>{CELL[r.state].mark}</span>
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        {!service.length && <div className="mt-3"><Empty>No service-report data: send daily service-report counts per outlet.</Empty></div>}
+      </Card>
+
+      <Card title="Over Set Limits" sub="The same alerts Founder Desk raises.">
+        {loading ? <Empty>Loading limits…</Empty> : alerts.length ? (
+          <ul className="space-y-2">
+            {alerts.map((a) => (
+              <li key={`${a.outlet.key}-${a.key}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--crimson-soft)] px-4 py-2 text-xs text-[var(--ink)]">
+                <span><b>{a.outlet.label}:</b> {a.text}</span>
+                <button type="button" onClick={() => onOpenFounderDesk(a.outlet.key as CompanyId)} className="min-h-[40px] underline">Founder Desk →</button>
+              </li>
+            ))}
+          </ul>
+        ) : <Empty>Nothing flagged on the checks that can run; limits are set in the FounderThresholds tab.</Empty>}
+      </Card>
+    </>
+  )
+}

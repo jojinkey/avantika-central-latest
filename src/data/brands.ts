@@ -1,4 +1,4 @@
-import type { CompanyId, CompanyMeta } from './types'
+import type { AccountId, CompanyId, CompanyMeta } from './types'
 
 export const COMPANIES: Record<CompanyId, CompanyMeta> = {
   basque: {
@@ -17,11 +17,19 @@ export const COMPANIES: Record<CompanyId, CompanyMeta> = {
     instagramUsername: '@experiencekampai',
     instagramUrl: 'https://instagram.com/experiencekampai',
   },
-  embassyR: {
-    id: 'embassyR',
-    name: 'Embassy Restaurant',
+  elan: {
+    id: 'elan',
+    name: 'Embassy Elan',
     type: 'Heritage Dining',
-    city: 'Delhi NCR · Vasant Kunj & Gurugram',
+    city: 'Gurugram · Elan Epic',
+    instagramUsername: '@theembassyindia',
+    instagramUrl: 'https://instagram.com/theembassyindia',
+  },
+  vasantkunj: {
+    id: 'vasantkunj',
+    name: 'Embassy Vasant Kunj',
+    type: 'Heritage Dining',
+    city: 'Delhi · Promenade Mall',
     instagramUsername: '@theembassyindia',
     instagramUrl: 'https://instagram.com/theembassyindia',
   },
@@ -35,3 +43,4 @@ export const COMPANIES: Record<CompanyId, CompanyMeta> = {
   },
 }
 
+export const accountOf = (c: CompanyId): AccountId => (c === 'elan' || c === 'vasantkunj' ? 'embassyR' : c)

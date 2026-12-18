@@ -1,4 +1,5 @@
 import { json, sessionValid } from './_auth.mjs'
+import { FEEDS } from './_feeds.mjs'
 
 const MAIN_SHEET_ID = process.env.DASH_SHEET_ID || '1ZRZZ149rOMP97IJeBgEXgcqGEHhUu1Y61zN5GSMw9oU'
 
@@ -30,9 +31,11 @@ export default async (req) => {
   if (!sessionValid(req)) return json({ error: 'unauthorized' }, 401)
   const tab = new URL(req.url).searchParams.get('tab') || ''
   if (!/^[A-Za-z0-9_]{1,40}$/.test(tab)) return json({ error: 'bad_tab' }, 400)
+  // Founder-tab feeds have their own routes; personal ones must never be reachable through the public-link fallback.
+  if (Object.keys(FEEDS).some((t) => t.toLowerCase() === tab.toLowerCase() && FEEDS[t].personal)) return json({ error: 'bad_tab' }, 400)
   try {
     // Monthly targets are read from the private targets workbook (view scope), not the main sheet.
-    const useTargets = tab === 'FounderTargets' && !!process.env.DASH_TARGETS_SA_JSON
+    const useTargets = (tab === 'FounderTargets' || tab === 'KpiTargets') && !!process.env.DASH_TARGETS_SA_JSON
     if (useTargets || process.env.DASH_GOOGLE_SA_JSON) {
       const sa = JSON.parse(useTargets ? process.env.DASH_TARGETS_SA_JSON : process.env.DASH_GOOGLE_SA_JSON)
       const SHEET_ID = useTargets ? TARGETS_SHEET_ID : MAIN_SHEET_ID

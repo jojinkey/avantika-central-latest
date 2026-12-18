@@ -1,9 +1,11 @@
 import { useState, useRef, useEffect } from 'react'
 import type { DateRangePreset } from '../data/types'
+import { istToday, periodFor, rangeFor } from '../data/sheet'
+import type { TopRange } from '../data/topRange'
 
 interface DateRangePickerProps {
-  value: DateRangePreset
-  onChange: (preset: DateRangePreset) => void
+  value: TopRange
+  onChange: (range: TopRange) => void
 }
 
 const PRIMARY_PRESETS: { key: DateRangePreset; label: string }[] = [
@@ -34,19 +36,23 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  const isSecondaryActive = SECONDARY_PRESETS.some((p) => p.key === value)
-  const activeSecondaryLabel = SECONDARY_PRESETS.find((p) => p.key === value)?.label
+  const preset = value.preset
+  const isSecondaryActive = preset === 'custom' || SECONDARY_PRESETS.some((p) => p.key === preset)
+  const activeSecondaryLabel = preset === 'custom' ? 'Custom' : SECONDARY_PRESETS.find((p) => p.key === preset)?.label
+  const today = istToday()
+  const shown = preset === 'custom' ? rangeFor(value, today) : periodFor(preset, today)
+  const setDates = (from: string, to: string) => onChange({ preset: 'custom', from, to })
 
   return (
     <div className="relative inline-flex items-center rounded-full border border-[var(--line)] bg-[var(--surface)] p-1 shadow-xs">
       {/* Primary Quick Pills */}
       {PRIMARY_PRESETS.map((p) => {
-        const isActive = value === p.key
+        const isActive = preset === p.key
         return (
           <button
             key={p.key}
             type="button"
-            onClick={() => onChange(p.key)}
+            onClick={() => onChange({ preset: p.key })}
             className={`rounded-full px-3 py-1 text-xs font-semibold tracking-wide transition-all duration-200 ${
               isActive
                 ? 'bg-[#ad8143] text-white shadow-xs'
@@ -70,7 +76,7 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
           }`}
           aria-expanded={open}
         >
-          <span>{isSecondaryActive ? activeSecondaryLabel : 'More'}</span>
+          <span>{isSecondaryActive ? activeSecondaryLabel : 'Custom'}</span>
           <svg
             className={`w-3 h-3 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
             viewBox="0 0 24 24"
@@ -83,18 +89,27 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
         </button>
 
         {open && (
-          <div className="absolute right-0 mt-2 w-48 origin-top-right rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-md">
+          <div className="absolute right-0 mt-2 w-56 origin-top-right rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-md">
             <div className="px-2.5 py-1 text-[9.5px] uppercase tracking-[0.2em] font-semibold text-[var(--ink-faint)]">
-              Extended Ranges
+              Pick dates
+            </div>
+            {([['From', shown.start, (v: string) => setDates(v, shown.end)], ['To', shown.end, (v: string) => setDates(shown.start, v)]] as const).map(([label, v, set]) => (
+              <label key={label} className="flex min-h-[40px] items-center justify-between gap-2 px-2.5 text-xs text-[var(--ink-soft)]">
+                {label}
+                <input type="date" value={v} max={today} onChange={(e) => e.target.value && set(e.target.value)} className="w-36 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2 py-1.5 text-xs text-[var(--ink)]" />
+              </label>
+            ))}
+            <div className="mt-1 border-t border-[var(--line)] px-2.5 pb-1 pt-2 text-[9.5px] uppercase tracking-[0.2em] font-semibold text-[var(--ink-faint)]">
+              Or a set range
             </div>
             {SECONDARY_PRESETS.map((p) => {
-              const isSelected = value === p.key
+              const isSelected = preset === p.key
               return (
                 <button
                   key={p.key}
                   type="button"
                   onClick={() => {
-                    onChange(p.key)
+                    onChange({ preset: p.key })
                     setOpen(false)
                   }}
                   className={`flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs transition-colors ${

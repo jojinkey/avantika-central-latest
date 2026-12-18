@@ -1,5 +1,5 @@
 // Pure helpers for the Set target form. No network, no secrets.
-export const OUTLETS = ['150385', '457505', '80706']
+export const OUTLETS = ['150385', '457505', '80706', '457511']
 export const HEADER = ['outlet_id', 'month', 'target_net_sales', 'set_at']
 export const MIN_TARGET = 10000
 export const MAX_TARGET = 100000000
@@ -44,4 +44,36 @@ export function sameOrigin(req) {
 export function headerOk(values) {
   const first = (values && values[0]) || []
   return HEADER.every((h, i) => String(first[i] ?? '').trim() === h)
+}
+
+// KPI targets (share of bills, rating bar) live in their own tab of the same private workbook. One row per change; the latest row for an outlet and KPI wins.
+export const KPI_HEADER = ['outlet_id', 'kpi', 'value', 'set_at']
+export const KPIS = {
+  customer_info_pct: { min: 1, max: 100, decimals: 0 },
+  feedbacks_pct: { min: 1, max: 100, decimals: 0 },
+  google_rating_bar: { min: 1, max: 5, decimals: 2 },
+  zomato_rating_bar: { min: 1, max: 5, decimals: 2 },
+}
+
+/** Returns { ok: true, row } or { ok: false, error }. Digits and one dot only, so a cell can never hold a formula. */
+export function validateKpiTarget(body, now = new Date()) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'bad_body' }
+  const outlet = String(body.outlet_id ?? '')
+  if (!OUTLETS.includes(outlet)) return { ok: false, error: 'bad_outlet' }
+  const kpi = String(body.kpi ?? '')
+  if (!Object.hasOwn(KPIS, kpi)) return { ok: false, error: 'bad_kpi' }
+  const spec = KPIS[kpi]
+  const raw = body.value
+  const text = typeof raw === 'number' ? String(raw) : raw
+  const shape = new RegExp(`^\\d{1,3}${spec.decimals ? `(\\.\\d{1,${spec.decimals}})?` : ''}$`)
+  if (typeof text !== 'string' || !shape.test(text)) return { ok: false, error: 'bad_value' }
+  const value = Number(text)
+  if (value < spec.min || value > spec.max) return { ok: false, error: 'value_out_of_range' }
+  const setAt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'medium' }).format(now).replace(' ', 'T') + '+05:30'
+  return { ok: true, row: [outlet, kpi, String(value), setAt] }
+}
+
+export function kpiHeaderOk(values) {
+  const first = (values && values[0]) || []
+  return KPI_HEADER.every((h, i) => String(first[i] ?? '').trim() === h)
 }

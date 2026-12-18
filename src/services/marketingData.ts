@@ -1,7 +1,7 @@
-import type { CompanyId } from '../data/types'
+import type { AccountId } from '../data/types'
 
 export interface MarketingMetric {
-  companyId: CompanyId
+  companyId: AccountId
   instagramUsername: string
   instagramFollowers: number
   instagramFollowing: number
@@ -15,9 +15,9 @@ export interface MarketingMetric {
   refreshedAt: string
 }
 
-export type MarketingDataByCompany = Partial<Record<CompanyId, MarketingMetric>>
+export type MarketingDataByCompany = Partial<Record<AccountId, MarketingMetric>>
 
-const COMPANY_IDS = new Set<CompanyId>(['basque', 'kampai', 'embassyR', 'embassyC'])
+const COMPANY_IDS = new Set<AccountId>(['basque', 'kampai', 'embassyR', 'embassyC'])
 const FRESHNESS_WINDOW_MS = 36 * 60 * 60 * 1000
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -34,7 +34,7 @@ function stringValue(value: unknown): string | undefined {
 }
 
 function normalizeRow(value: unknown): MarketingMetric | undefined {
-  if (!isRecord(value) || !COMPANY_IDS.has(value.company_id as CompanyId)) return undefined
+  if (!isRecord(value) || !COMPANY_IDS.has(value.company_id as AccountId)) return undefined
 
   const instagramUsername = stringValue(value.instagram_username)
   const instagramFollowers = finiteNumber(value.instagram_followers)
@@ -66,7 +66,7 @@ function normalizeRow(value: unknown): MarketingMetric | undefined {
   }
 
   return {
-    companyId: value.company_id as CompanyId,
+    companyId: value.company_id as AccountId,
     instagramUsername,
     instagramFollowers,
     instagramFollowing,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchTab } from '../data/sheet'
 import type { SheetRow } from '../data/sheet'
-import { EMPTY_FOUNDER } from '../data/founder'
+import { EMPTY_FOUNDER, isRemovedRow } from '../data/founder'
 import type { FounderTabs } from '../data/founder'
 
 const TABS: [keyof FounderTabs, string][] = [
@@ -21,7 +21,7 @@ async function load() {
   const data = { ...EMPTY_FOUNDER }
   const failed: string[] = []
   for (const [k, t, r] of res) {
-    if (r) data[k] = r
+    if (r) data[k] = r.filter((row) => !isRemovedRow(row))
     else failed.push(t)
   }
   return { at: Date.now(), data, failed }

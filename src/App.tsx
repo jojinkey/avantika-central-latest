@@ -7,11 +7,37 @@ import { CompanySwitcher } from './components/CompanySwitcher'
 import type { ActiveView } from './components/CompanySwitcher'
 import type { CompanyId } from './data/types'
 import { SheetBanner } from './components/FinancePanel'
+import { BrandHealthView } from './views/BrandHealthView'
+import { CompetitorView } from './views/CompetitorView'
+import type { OutletFilter } from './data/feeds'
+import { InsightsDrawer } from './components/InsightsDrawer'
+import { InsightModal } from './components/InsightModal'
+import type { Panel, Topic } from './components/InsightModal'
+import type { WorkspaceTab } from './views/CompanyWorkspace'
 
 export default function App() {
   const [view, setView] = useState<ActiveView>('portfolio')
   const [selectedCompanyId, setSelectedCompanyId] = useState<CompanyId>('basque')
+  const [jump, setJump] = useState<{ tab: WorkspaceTab; n: number } | null>(null)
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const [healthScope, setHealthScope] = useState<OutletFilter>('all')
+  /** Brand Health is a full page; every other topic opens in the centre card. */
+  const showPanel = (p: Panel) => {
+    if (p.topic !== 'health') return setPanel(p)
+    setPanel(null)
+    setHealthScope(p.scope)
+    setView('health')
+    window.scrollTo(0, 0)
+  }
+  const openPanel = (topic: Topic) => showPanel({ topic, scope: view === 'company' ? selectedCompanyId : view === 'health' ? healthScope : 'all' })
+  const openFromMenu = (tab: WorkspaceTab, company?: CompanyId) => {
+    if (company) setSelectedCompanyId(company)
+    setJump((j) => ({ tab, n: (j?.n ?? 0) + 1 }))
+    setView('company')
+    window.scrollTo(0, 0)
+  }
   const handleSelectCompany = (id: CompanyId) => {
+    setJump(null)
     setSelectedCompanyId(id)
     setView('company')
   }
@@ -31,20 +57,24 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col justify-between bg-[var(--bg)]">
       {/* ── Top Header matching reference ── */}
-      <header className="flex items-center justify-between px-6 lg:px-10 py-5 border-b border-[var(--line)] bg-[var(--bg)]/90 backdrop-blur-sm sticky top-0 z-40">
+      <header className="flex items-center justify-between gap-2 px-2 sm:px-6 lg:px-10 py-5 border-b border-[var(--line)] bg-[var(--bg)] sticky top-0 z-40">
+        <div className="flex items-center gap-2 sm:gap-4">
+        <InsightsDrawer onOpen={openPanel} />
         {/* Brand wordmark */}
         <div
           className="flex flex-col cursor-pointer select-none"
           onClick={() => setView('portfolio')}
           title="Return to Portfolio Hub"
         >
-          <div className="flex items-center gap-1.5 font-['Cormorant_Garamond'] text-[24px] font-semibold tracking-[0.22em] uppercase text-[var(--ink)]">
-            <span className="text-sm text-[#ad8143]">✦</span>
+          <div className="flex items-center gap-1.5 font-['Cormorant_Garamond'] text-[15px] sm:text-[24px] font-semibold tracking-[0.04em] sm:tracking-[0.22em] uppercase text-[var(--ink)]">
+            <span className="hidden sm:inline text-sm text-[#ad8143]">✦</span>
             <span>Avantika</span>
           </div>
-          <span className="text-[9px] tracking-[0.28em] uppercase text-[#ad8143] font-semibold pl-4">
+          <span className="hidden sm:block text-[9px] tracking-[0.28em] uppercase text-[#ad8143] font-semibold pl-4">
             Central Intelligence
           </span>
+        </div>
+
         </div>
 
         {/* Center Constellation Hub Pill Dropdown */}
@@ -54,11 +84,12 @@ export default function App() {
             currentCompanyId={selectedCompanyId}
             onSelectCompany={handleSelectCompany}
             onSelectView={setView}
+            onBrandHealth={() => openPanel('health')}
           />
         </div>
 
         {/* Header Right Actions */}
-        <div className="flex items-center gap-4">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-4">
           <div className="text-[12.5px] tracking-[0.04em] text-[var(--ink-soft)] font-normal hidden sm:block">
             {today}
           </div>
@@ -93,10 +124,12 @@ export default function App() {
             title="Sign out"
             aria-label="Sign out"
           >
-            V
+            A
           </button>
         </div>
       </header>
+
+      {panel && <InsightModal panel={panel} onChange={showPanel} onClose={() => setPanel(null)} go={openFromMenu} />}
 
       {/* Main View Router */}
       <main className="flex-1">
@@ -106,15 +139,22 @@ export default function App() {
           <div className="animate-in fade-in duration-300">
             <PortfolioHomeView
               onSelectCompany={handleSelectCompany}
+              onOpenTopic={openPanel}
             />
           </div>
         )}
+
+        {view === 'health' && <BrandHealthView scope={healthScope} onScope={setHealthScope} />}
+
+        {view === 'competitors' && <CompetitorView />}
 
         {/* Individual Company Workspace */}
         {view === 'company' && (
           <CompanyWorkspace
             companyId={selectedCompanyId}
             onBackToConstellation={() => setView('portfolio')}
+            onSelectCompany={handleSelectCompany}
+            jump={jump}
           />
         )}
 

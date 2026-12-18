@@ -1,0 +1,43 @@
+import type { CompanyId } from '../../data/types'
+import { businessDate, isEmbassyRestaurant, outletKey } from '../../data/feeds'
+import type { OutletFilter } from '../../data/feeds'
+import { useFeeds } from '../../hooks/useFeeds'
+import type { Feeds } from '../../hooks/useFeeds'
+import { MarketingTab } from './MarketingTab'
+import { SalesTab } from './SalesTab'
+import { OperationsTab } from './OperationsTab'
+import { AttendanceTab } from './AttendanceTab'
+import { HrTab } from './HrTab'
+
+export const GROUP_TABS = [
+  { key: 'marketing', label: 'Marketing' },
+  { key: 'sales', label: 'Events and Customer Data' },
+  { key: 'operations', label: 'Operations' },
+  { key: 'attendance', label: 'Attendance' },
+  { key: 'hr', label: 'HR' },
+] as const
+export type GroupTabKey = (typeof GROUP_TABS)[number]['key']
+
+/** The dates chosen at the top of the page, with the words that stand for them. */
+export interface TabRange { start: string; end: string; when: string }
+export interface TabProps { feeds: Feeds; outlet: OutletFilter; today: string; range: TabRange }
+
+export function GroupTab({ companyId, tab, range, onOpenFounderDesk }: { companyId: CompanyId; tab: GroupTabKey; range: TabRange; onOpenFounderDesk: (id: CompanyId) => void }) {
+  const feeds = useFeeds()
+  // Inside a brand, only that brand's rows. The company-wide view is the centre card.
+  const outlet: OutletFilter = companyId
+  const props: TabProps = { feeds, outlet, today: businessDate(), range }
+  const unknown = Object.values(feeds).reduce((n, f) => n + f.rows.filter((r) => 'outlet_id' in r && !outletKey(r.outlet_id)).length, 0)
+  const shared = isEmbassyRestaurant(companyId) ? Object.values(feeds).reduce((n, f) => n + f.rows.filter((r) => outletKey(r.outlet_id) === 'embassy').length, 0) : 0
+  return (
+    <div className="space-y-6">
+      {shared > 0 && <p className="text-xs text-[var(--crimson)]">{shared} sheet rows say only “Embassy”. They count in company totals but in neither restaurant.</p>}
+      {unknown > 0 && <p className="text-xs text-[var(--crimson)]">{unknown} sheet rows have an outlet_id that is not recognised; they count only in the company-wide view.</p>}
+      {tab === 'marketing' && <MarketingTab {...props} />}
+      {tab === 'sales' && <SalesTab {...props} />}
+      {tab === 'operations' && <OperationsTab {...props} onOpenFounderDesk={onOpenFounderDesk} />}
+      {tab === 'attendance' && <AttendanceTab {...props} />}
+      {tab === 'hr' && <HrTab {...props} />}
+    </div>
+  )
+}

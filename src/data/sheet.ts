@@ -1,4 +1,4 @@
-import type { CompanyId, DateRangePreset } from './types'
+import type { AccountId, CompanyId, DateRangePreset } from './types'
 
 /** Petpooja / marketing workbook that the 4-hour refresh keeps updated. Read-only. */
 export const SHEET_ID = '1ZRZZ149rOMP97IJeBgEXgcqGEHhUu1Y61zN5GSMw9oU'
@@ -7,7 +7,7 @@ const MARKETING_FRESH_MS = 36 * 60 * 60 * 1000
 
 /** Verified Petpooja outlet ids per dashboard company. Embassy Catering has none. */
 export function outletFor(company: CompanyId): string | undefined {
-  return { basque: '150385', kampai: '457505', embassyR: '80706', embassyC: undefined }[company]
+  return { basque: '150385', kampai: '457505', elan: '80706', vasantkunj: '457511', embassyC: undefined }[company]
 }
 
 export type SheetRow = Record<string, string>
@@ -202,13 +202,24 @@ export interface FinanceSummary {
   growthPct: number | null
 }
 
+export type DateRange = ReturnType<typeof periodFor>
+export type RangeChoice = { preset: 'today' | '7d' | 'this_month' | 'custom'; from?: string; to?: string }
+
+/** The dates a range choice covers, with the equal stretch before it for comparison. */
+export function rangeFor(c: RangeChoice, today = istToday()): DateRange {
+  if (c.preset !== 'custom') return periodFor(c.preset, today)
+  const [start, end] = [c.from || addDays(today, -13), c.to || today].map((d) => (d > today ? today : d)).sort()
+  const prevEnd = addDays(start, -1)
+  return { start, end, prevStart: addDays(prevEnd, 1 - daysBetween(start, end)), prevEnd }
+}
+
 export function summarize(
   days: FinanceDay[],
   outletId: string | undefined,
-  preset: DateRangePreset,
+  preset: DateRangePreset | DateRange,
   today = istToday(),
 ): FinanceSummary {
-  const p = periodFor(preset, today)
+  const p = typeof preset === 'string' ? periodFor(preset, today) : preset
   const scoped = days.filter((d) => outletId === undefined || d.outletId === outletId)
   const cur = scoped.filter((d) => d.date >= p.start && d.date <= p.end)
   const prev = scoped.filter((d) => d.date >= p.prevStart && d.date <= p.prevEnd)
@@ -319,7 +330,7 @@ export function tenderSplit(rows: SheetRow[], outletId: string | undefined, star
 /* ───────────── marketing snapshot ───────────── */
 
 export interface MarketingRow {
-  companyId: CompanyId
+  companyId: AccountId
   instagramUsername: string
   instagramFollowers: number
   instagramPosts: number
@@ -328,7 +339,7 @@ export interface MarketingRow {
   refreshedAt: string
 }
 
-const MARKETING_ACCOUNTS: Record<string, { id: CompanyId; handle: string }> = {
+const MARKETING_ACCOUNTS: Record<string, { id: AccountId; handle: string }> = {
   basque: { id: 'basque', handle: 'experiencebasque' },
   kampai: { id: 'kampai', handle: 'experiencekampai' },
   embassy: { id: 'embassyR', handle: 'theembassyindia' },
@@ -342,9 +353,9 @@ function optNum(v: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined
 }
 
-export function parseMarketing(rows: SheetRow[]): Partial<Record<CompanyId, MarketingRow>> {
+export function parseMarketing(rows: SheetRow[]): Partial<Record<AccountId, MarketingRow>> {
   if (!rows.length) throw new Error('MarketingSnapshot returned no records')
-  const out: Partial<Record<CompanyId, MarketingRow>> = {}
+  const out: Partial<Record<AccountId, MarketingRow>> = {}
   for (const r of rows) {
     const biz = (r.business ?? '').trim().toLowerCase()
     const acct = MARKETING_ACCOUNTS[biz]
@@ -383,7 +394,7 @@ export function isMarketingFresh(row: Pick<MarketingRow, 'refreshedAt'>, now = D
 
 /* ───────────── Instagram profile history and public posts ───────────── */
 
-const ACCOUNT_TO_COMPANY: Record<string, CompanyId> = {
+const ACCOUNT_TO_COMPANY: Record<string, AccountId> = {
   basque: 'basque',
   experiencebasque: 'basque',
   kampai: 'kampai',
@@ -392,7 +403,7 @@ const ACCOUNT_TO_COMPANY: Record<string, CompanyId> = {
   theembassyindia: 'embassyR',
 }
 
-export function companyForAccount(account: string | undefined): CompanyId | undefined {
+export function companyForAccount(account: string | undefined): AccountId | undefined {
   return ACCOUNT_TO_COMPANY[(account ?? '').trim().replace(/^@/, '').toLowerCase()]
 }
 
@@ -403,8 +414,8 @@ export interface ProfilePoint {
   posts: number
 }
 
-export function parseProfileDaily(rows: SheetRow[]): Partial<Record<CompanyId, ProfilePoint[]>> {
-  const out: Partial<Record<CompanyId, Map<string, ProfilePoint>>> = {}
+export function parseProfileDaily(rows: SheetRow[]): Partial<Record<AccountId, ProfilePoint[]>> {
+  const out: Partial<Record<AccountId, Map<string, ProfilePoint>>> = {}
   for (const r of rows) {
     const c = companyForAccount(r.account)
     const followers = Number(r.followers)
@@ -412,14 +423,14 @@ export function parseProfileDaily(rows: SheetRow[]): Partial<Record<CompanyId, P
     const m = (out[c] ??= new Map())
     m.set(r.date_ist, { date: r.date_ist, followers, following: Number(r.following) || 0, posts: Number(r.posts_count) || 0 })
   }
-  const res: Partial<Record<CompanyId, ProfilePoint[]>> = {}
-  for (const [c, m] of Object.entries(out) as [CompanyId, Map<string, ProfilePoint>][])
+  const res: Partial<Record<AccountId, ProfilePoint[]>> = {}
+  for (const [c, m] of Object.entries(out) as [AccountId, Map<string, ProfilePoint>][])
     res[c] = [...m.values()].sort((a, b) => a.date.localeCompare(b.date))
   return res
 }
 
 export interface PublicPost {
-  company: CompanyId
+  company: AccountId
   url: string
   type: string
   date: string

@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
 import type { CompanyId } from '../data/types'
+import { isEmbassyRestaurant, outletKey, splitNote } from '../data/feeds'
 import type { SheetRow } from '../data/sheet'
 import { istToday } from '../data/sheet'
 import { useSheet } from '../context/SheetContext'
 
 const CARD = 'rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5'
-const OUTLET: Partial<Record<CompanyId, string>> = { basque: 'Basque', kampai: 'Kampai', embassyR: 'Embassy Restaurant' }
+const OUTLET: Partial<Record<CompanyId, string>> = { basque: 'Basque', kampai: 'Kampai', elan: 'Embassy Elan', vasantkunj: 'Embassy Vasant Kunj' }
 
 const n = (v: string | undefined): number => {
   const x = Number(v)
@@ -56,16 +57,16 @@ const last = <T,>(a: T[], k: number) => a.slice(Math.max(0, a.length - k))
 export function SystemsPanel({ companyId }: { companyId: CompanyId }) {
   const { sys } = useSheet()
   const outlet = OUTLET[companyId]
-  const by = (tab: string) => (sys[tab] ?? []).filter((r) => r.outlet === outlet).sort((a, b) => a.date_ist.localeCompare(b.date_ist))
+  const by = (tab: string) => (sys[tab] ?? []).filter((r) => outletKey(r.outlet) === companyId).sort((a, b) => a.date_ist.localeCompare(b.date_ist))
   const m = useMemo(() => ({
     walk: by('SysWalkinDaily'),
     fb: by('SysFeedbackDaily'),
     att: by('SysAttendanceDaily'),
     svc: by('SysServiceDaily'),
-    snap: (sys.SysSnapshot ?? []).filter((r) => r.outlet === outlet),
+    snap: (sys.SysSnapshot ?? []).filter((r) => outletKey(r.outlet) === companyId),
     stamp: Object.values(sys).flat().map((r) => r.captured_at_ist).filter(Boolean).sort().pop(),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [sys, outlet])
+  }), [sys, companyId])
 
   if (!outlet)
     return <p className={`${CARD} text-sm`}>Group systems (walk-in, attendance, service reports) do not cover this business yet.</p>
@@ -92,6 +93,7 @@ export function SystemsPanel({ companyId }: { companyId: CompanyId }) {
         Daily counts from the group's walk-in, attendance and service apps for <b>{outlet}</b>. No guest or staff names or phone numbers appear here.
         {m.stamp ? ` Last captured ${m.stamp}.` : ''}
       </p>
+      {isEmbassyRestaurant(companyId) && !m.att.length && !m.svc.length && !m.walk.length && <p className="text-xs text-[var(--crimson)]">{splitNote('Each group app')}</p>}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Walk-in guests" sub="Guest check-ins from the walk-in leads app" empty={m.walk.length ? undefined : 'No walk-in data in the sheet yet.'}>
           <div className="grid grid-cols-3 gap-3">

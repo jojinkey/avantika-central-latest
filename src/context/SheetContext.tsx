@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { CompanyId } from '../data/types'
+import type { AccountId } from '../data/types'
 import { SHEET_POLL_MS, fetchTab, parseFinance, parseMarketing, parsePosts, parseProfileDaily } from '../data/sheet'
 import type { FinanceDay, MarketingRow, ProfilePoint, PublicPost, SheetRow } from '../data/sheet'
 
@@ -9,7 +9,7 @@ interface SheetState {
   outlets: SheetRow[]
   refreshStatus: SheetRow[]
   channels: SheetRow[]
-  profileDaily: Partial<Record<CompanyId, ProfilePoint[]>>
+  profileDaily: Partial<Record<AccountId, ProfilePoint[]>>
   posts: PublicPost[]
   tenders: SheetRow[]
   sys: Record<string, SheetRow[]>
@@ -17,7 +17,7 @@ interface SheetState {
   loading: boolean
   error: string | null
   refreshing: boolean
-  marketingData: Partial<Record<CompanyId, MarketingRow>>
+  marketingData: Partial<Record<AccountId, MarketingRow>>
   marketingError: Error | null
   marketingLoading: boolean
 }

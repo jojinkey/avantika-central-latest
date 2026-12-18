@@ -23,7 +23,8 @@ export const BRAND_LINKS: Record<string, LinkItem[]> = {
     { label: 'Website', note: 'kampai.in', url: 'https://kampai.in' },
     { label: 'Instagram', note: '@experiencekampai', url: 'https://instagram.com/experiencekampai' },
   ],
-  embassyR: [{ label: 'Instagram', note: '@theembassyindia', url: 'https://instagram.com/theembassyindia' }],
+  elan: [{ label: 'Instagram', note: '@theembassyindia', url: 'https://instagram.com/theembassyindia' }],
+  vasantkunj: [{ label: 'Instagram', note: '@theembassyindia', url: 'https://instagram.com/theembassyindia' }],
   embassyC: [
     { label: 'Website', note: 'embassycatering.in', url: 'https://embassycatering.in' },
     { label: 'Instagram', note: '@the_embassycatering', url: 'https://instagram.com/the_embassycatering' },

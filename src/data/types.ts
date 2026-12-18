@@ -12,7 +12,9 @@ export type DateRangePreset =
   | 'prev_month'
   | '90d'
 
-export type CompanyId = 'basque' | 'kampai' | 'embassyR' | 'embassyC'
+export type CompanyId = 'basque' | 'kampai' | 'elan' | 'vasantkunj' | 'embassyC'
+/** Instagram / marketing-sheet accounts. Both Embassy restaurants share 'embassyR'. */
+export type AccountId = 'basque' | 'kampai' | 'embassyR' | 'embassyC'
 
 export interface CompanyMeta {
   id: CompanyId
@@ -62,7 +64,7 @@ export type StoryType = 'photo' | 'video' | 'poll' | 'sticker' | 'link'
 
 export interface InstagramStory {
   id: string
-  companyId: CompanyId
+  companyId: AccountId
   title: string
   publishedAt: string // ISO string or human date
   thumbnailUrl: string
@@ -85,7 +87,7 @@ export interface InstagramStory {
 
 export interface InstagramReel {
   id: string
-  companyId: CompanyId
+  companyId: AccountId
   title: string
   publishedAt: string
   thumbnailUrl: string
@@ -106,7 +108,7 @@ export type PostType = 'image' | 'carousel' | 'video'
 
 export interface InstagramPost {
   id: string
-  companyId: CompanyId
+  companyId: AccountId
   title: string
   publishedAt: string
   thumbnailUrl: string

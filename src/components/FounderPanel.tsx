@@ -1,16 +1,18 @@
 import { useMemo, useState } from 'react'
 import type { CompanyId } from '../data/types'
-import { channelSplit, formatINR, istToday, outletFor, periodFor, tenderSplit } from '../data/sheet'
+import { forOutlet } from '../data/feeds'
+import { channelSplit, formatINR, istToday, outletFor, periodFor } from '../data/sheet'
 import type { SheetRow } from '../data/sheet'
 import { useSheet } from '../context/SheetContext'
 import { saveTarget, useFounderData } from '../hooks/useFounderData'
-import {
-  THRESHOLD_KEYS, bankWithdrawals, buildAlerts, categoryMix, dayEndGaps, expenseWindow, marginAfterPurchases,
-  num, pacing, parseThresholds, payables, priceMovers, ratingViews, recordedExpenses, stockView, topSuppliers, REVIEW_BUSINESS,
-} from '../data/founder'
+import { THRESHOLD_KEYS, num, pacing, parseThresholds, ratingViews, REVIEW_BUSINESS } from '../data/founder'
+import { groupHealth } from '../hooks/useBrandHealth'
+import { zomatoSplit } from '../data/kpis'
+import { FounderDemos } from './FounderDemos'
+import { outletAlerts } from '../data/outletAlerts'
+import { useFeeds } from '../hooks/useFeeds'
 
 const CARD = 'rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5'
-const OUTLET_NAME: Partial<Record<CompanyId, string>> = { basque: 'Basque', kampai: 'Kampai', embassyR: 'Embassy Restaurant' }
 
 function Stat({ v, l, note }: { v: string; l: string; note?: string }) {
   return (
@@ -106,47 +108,28 @@ function Spark({ v }: { v: number[] }) {
   return <svg viewBox="0 0 100 44" className="mt-2 h-10 w-full" preserveAspectRatio="none" role="img" aria-label="rating trend"><polyline fill="none" stroke="var(--gold)" strokeWidth="2" points={pts} /></svg>
 }
 
-export function FounderPanel({ companyId }: { companyId: CompanyId }) {
-  const { days, channels, tenders, sys } = useSheet()
+export function FounderPanel({ companyId, outletId }: { companyId: CompanyId; outletId?: string }) {
+  const { days, channels, sys } = useSheet()
   const { data: f, loading, failed, addTarget } = useFounderData()
-  const outlet = outletFor(companyId)
-  const outletName = OUTLET_NAME[companyId]
+  const feeds = useFeeds()
+  const outlet = outletId ?? outletFor(companyId)
   const today = istToday()
   const per = periodFor('this_month', today)
 
   const m = useMemo(() => {
-    const margin = outlet ? marginAfterPurchases(f.purchases, days, outlet) : null
-    const pay = outlet ? payables(f.purchases, f.suppliers, outlet) : null
-    const thr = parseThresholds(f.thresholds)
     const ratings = ratingViews(f.ratings, companyId)
-    const att = outletName ? (sys.SysAttendanceDaily ?? []).filter((r) => r.outlet === outletName) : []
-    const svc = outletName ? (sys.SysServiceDaily ?? []).filter((r) => r.outlet === outletName) : []
     return {
-      margin, pay, thr, ratings, att, svc,
-      mix: outlet ? categoryMix(f.materials, outlet) : null,
-      sup: outlet ? topSuppliers(f.purchases, outlet) : [],
-      movers: outlet ? priceMovers(f.purchaseLines, outlet) : [],
-      exp: outlet ? recordedExpenses(f.expenseCats, outlet) : [],
-      expWin: outlet ? expenseWindow(f.expenseCats, outlet) : null,
-      bank: outlet ? bankWithdrawals(f.cashCats, outlet) : 0,
-      dayEnd: outlet ? dayEndGaps(f.dayEnd, days, outlet) : null,
-      stock: outlet ? stockView(f.stock, outlet) : null,
+      ratings,
+      thr: parseThresholds(f.thresholds),
       pace: outlet ? pacing(f.targets, days, outlet, today) : null,
       ch: channelSplit(channels, outlet, per.start, per.end),
-      tn: outlet ? tenderSplit(tenders, outlet, per.start, per.end) : [],
       reviews: f.reviews.filter((r) => r.business === REVIEW_BUSINESS[companyId]).slice(0, 3),
     }
-  }, [f, days, channels, tenders, sys, outlet, outletName, companyId, today, per.start, per.end])
+  }, [f, days, channels, outlet, companyId, today, per.start, per.end])
 
-  const alerts = buildAlerts({
-    outletId: outlet, days, today, thresholds: m.thr, ratings: m.ratings, attendance: m.att, service: m.svc, margin: m.margin, pay: m.pay,
-  })
+  const alerts = outletAlerts(companyId, { founder: f, days, sys, today, spend: feeds.spend.rows, leads: feeds.leads.rows, events: feeds.events.rows })
   const noFin = !outlet
-  const allUnpaid = !!(m.margin && m.pay && m.pay.invoiceOutstanding >= m.margin.purchases * 0.99)
-  const mg = m.margin
-  const marginFlag = mg
-    ? `${mg.start} to ${mg.end}, ${mg.invoices} saved invoices${mg.cancelledSkipped ? ` (${mg.cancelledSkipped} cancelled skipped)` : ''}. Sales cover ${mg.salesDays} of ${mg.expectedDays} days${mg.partialDays ? `, ${mg.partialDays} flagged partial, so net sales are understated` : ''}.`
-    : undefined
+  const zomato = zomatoSplit(groupHealth(forOutlet(feeds.health.rows, companyId), 'channel'))
 
   return (
     <div className="space-y-6">
@@ -167,7 +150,7 @@ export function FounderPanel({ companyId }: { companyId: CompanyId }) {
         ) : (
           <p className="rounded-xl bg-[var(--bg-soft)] px-4 py-3 text-xs text-[var(--ink-soft)]">Nothing flagged on the checks that can run.</p>
         )}
-        <p className="mt-4 text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">Your limits</p>
+        <p className="mt-4 text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">Set limits</p>
         <Rows rows={THRESHOLD_KEYS.map((k) => [k.label, m.thr[k.key] != null ? `${m.thr[k.key]} ${k.unit}` : 'not set'])} />
       </Card>
 
@@ -190,109 +173,7 @@ export function FounderPanel({ companyId }: { companyId: CompanyId }) {
         {outlet && <TargetForm outlet={outlet} current={m.pace?.target} onSaved={addTarget} />}
       </Card>
 
-      <Card
-        title="Margin after purchases"
-        sub="Net sales minus saved purchase invoices over the dates purchases cover. This is not full profit: payroll, rent and most expenses are not in the sheet."
-        empty={noFin ? 'No finance outlet for this business.' : !mg ? 'No purchase invoices in the sheet for this outlet.' : undefined}
-        flag={marginFlag}
-      >
-        {mg && (
-          <>
-            <div className="grid gap-3 sm:grid-cols-4">
-              <Stat v={formatINR(mg.netSales)} l="Net sales" />
-              <Stat v={formatINR(mg.purchases)} l="Purchases" />
-              <Stat v={formatINR(mg.netSales - mg.purchases)} l="Margin after purchases" note={mg.coverageOk ? undefined : 'Understated sales, so the real margin is higher'} />
-              <Stat v={pct(mg.purchasePct)} l="Purchases % of net sales" note={mg.coverageOk ? undefined : 'Not reliable: sales or purchases are incomplete'} />
-            </div>
-            {m.exp.length > 0 && (
-              <>
-                <p className="mt-4 text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">Expenses recorded in Petpooja ({m.expWin}, a different window)</p>
-                <Rows rows={m.exp.slice(0, 5).map((e) => [e.category, formatINR(e.amount)])} />
-              </>
-            )}
-          </>
-        )}
-      </Card>
-
-      <Card
-        title="Food cost: where purchases go"
-        sub="Purchase mix, biggest suppliers and items whose price moved."
-        empty={noFin ? 'No finance outlet for this business.' : !m.mix && !m.sup.length ? 'No purchase data for this outlet.' : undefined}
-        flag={m.mix ? `Mix is from ${m.mix.start} to ${m.mix.end}. Suppliers and price moves use ${mg?.start} to ${mg?.end}. It is purchases against sales, not recipe cost: ingredients are not linked to menu items.` : undefined}
-      >
-        <div className="grid gap-6 md:grid-cols-3">
-          <div>
-            <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">By category</p>
-            <Rows rows={(m.mix?.rows ?? []).map((r) => [r.label, `${formatINR(r.amount)} (${r.share.toFixed(0)}%)`])} />
-          </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">Top suppliers</p>
-            <Rows rows={m.sup.map((r) => [r.label, `${formatINR(r.amount)} (${r.share.toFixed(0)}%)`])} />
-          </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">Price moves of 10% or more (may be a pack-size change)</p>
-            {m.movers.length ? <Rows rows={m.movers.map((r) => [`${r.name} /${r.unit}`, `${r.from.toFixed(0)} to ${r.to.toFixed(0)} (${r.pct > 0 ? '+' : ''}${r.pct.toFixed(0)}%)`])} /> : <p className="mt-3 text-xs text-[var(--ink-soft)]">None found.</p>}
-          </div>
-        </div>
-      </Card>
-
-      <Card
-        title="Cash & payables"
-        sub="What is owed to suppliers, how customers paid, and whether day-end totals match."
-        empty={noFin ? 'No finance outlet for this business.' : undefined}
-        flag={m.pay ? `Unpaid means Petpooja shows no payment recorded. Payments made outside Petpooja will not appear. Supplier balances window: ${m.pay.vendorWindow ?? 'none'}.` : undefined}
-      >
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Stat v={mg ? formatINR(m.pay?.invoiceOutstanding ?? 0) : '—'} l="Open on saved invoices" note={!mg ? 'No purchase invoices for this outlet' : allUnpaid ? 'Petpooja shows no payment on any invoice, so this likely overstates what is owed' : m.pay?.invoicesOpen ? `${m.pay.invoicesOpen} invoices, oldest ${m.pay.oldestOpen}` : undefined} />
-          <Stat v={m.pay?.vendorWindow ? formatINR(m.pay.vendorTotal) : '—'} l="Pending per supplier ledger" note={m.pay?.vendorWindow ? undefined : 'No supplier ledger for this outlet'} />
-          <Stat v={m.bank ? formatINR(m.bank) : '—'} l="Cash banked (all recorded)" note={m.bank ? undefined : 'No bank withdrawals recorded for this outlet'} />
-        </div>
-        <div className="mt-4 grid gap-6 md:grid-cols-2">
-          <div>
-            <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">Owed, by supplier</p>
-            <Rows rows={(m.pay?.topVendors ?? []).map((v) => [v.vendor, formatINR(v.pending)])} />
-          </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">How customers paid, this month</p>
-            {m.tn.length ? <Rows rows={m.tn.slice(0, 6).map((r) => [r.label, formatINR(r.amount)])} /> : <p className="mt-3 text-xs text-[var(--ink-soft)]">No payment rows this month.</p>}
-          </div>
-        </div>
-        <p className="mt-4 text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">Day-end check</p>
-        {m.dayEnd && m.dayEnd.compared > 0 ? (
-          <>
-            <p className="mt-2 text-xs text-[var(--ink-soft)]">{m.dayEnd.compared} days compared with the day-end total; {m.dayEnd.gaps.length ? `${m.dayEnd.gaps.length}+ differ by 1% or more:` : 'none differ by 1% or more.'}{m.dayEnd.blank ? ` ${m.dayEnd.blank} day-end totals were blank in the source.` : ''}</p>
-            <Rows rows={m.dayEnd.gaps.map((g) => [g.date, `${formatINR(g.reported)} vs ${formatINR(g.sheet)} (${g.diffPct.toFixed(1)}%)`])} />
-          </>
-        ) : (
-          <p className="mt-2 text-xs text-[var(--ink-soft)]">No day-end totals in the sheet for this outlet.</p>
-        )}
-      </Card>
-
-      <Card
-        title="Stock & wastage"
-        sub="Stock on hand by value."
-        empty={noFin ? 'No finance outlet for this business.' : !m.stock ? 'No stock snapshot for this outlet.' : undefined}
-        flag={m.stock ? `Snapshot of ${m.stock.date}. ${m.stock.verified} of ${m.stock.items} items are physically counted; the rest are book values. Reorder levels are not in the source, so there are no low-stock alerts.` : undefined}
-      >
-        {m.stock && (
-          <div className="grid gap-6 md:grid-cols-3">
-            <div className="space-y-3">
-              <Stat v={formatINR(m.stock.value)} l="Stock value" note={`${m.stock.items} items`} />
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">By category</p>
-              <Rows rows={m.stock.byCategory.map((r) => [r.label, `${formatINR(r.amount)} (${r.share.toFixed(0)}%)`])} />
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">Biggest holdings</p>
-              <Rows rows={m.stock.top.map((r) => [`${r.name} (${r.qty})`, formatINR(r.value)])} />
-            </div>
-          </div>
-        )}
-        <p className="mt-4 rounded-xl bg-[var(--bg-soft)] px-4 py-3 text-xs text-[var(--ink-soft)]">
-          Wastage: no data source yet. To connect it, log wastage in Petpooja inventory (or a simple wastage form), and it can be added here.
-        </p>
-      </Card>
+      <FounderDemos />
 
       <Card
         title="Channels & aggregators"
@@ -308,10 +189,21 @@ export function FounderPanel({ companyId }: { companyId: CompanyId }) {
 
       <Card
         title="Reputation"
-        sub="Google rating and review count per listing. Walk-in feedback is under Systems."
-        empty={m.ratings.length ? undefined : 'No Google rating history for this business.'}
+        sub="Google rating per listing, and Zomato dine-in and delivery ratings. Walk-in feedback is under Systems."
         flag="Only a few featured reviews per listing are visible without the owner's Google login. Rating and count are accurate."
       >
+        <div className="mb-4 grid gap-4 sm:grid-cols-2">
+          {([['Zomato dine-in', zomato.dineIn], ['Zomato delivery', zomato.delivery]] as const).map(([name, z]) => (
+            <div key={name} className="rounded-2xl bg-[var(--bg-soft)] px-4 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-xs text-[var(--ink-soft)]">{name}</span>
+                <span className="font-['Cormorant_Garamond'] text-2xl font-bold text-[var(--ink)]">{z ? `${z.rating.toFixed(1)} ★` : '—'}</span>
+              </div>
+              <div className="text-[10px] text-[var(--ink-soft)]">{z ? `${z.count.toLocaleString('en-IN')} ratings, latest export` : `No data yet: send a BrandHealth tab with a "${name.replace('dine-in', 'Dining').replace('delivery', 'Delivery')}" channel row.`}</div>
+            </div>
+          ))}
+        </div>
+        {!m.ratings.length && <p className="text-xs text-[var(--ink-soft)]">No Google rating history for this business.</p>}
         <div className="grid gap-4 md:grid-cols-2">
           {m.ratings.map((r) => (
             <div key={r.listing} className="rounded-2xl bg-[var(--bg-soft)] px-4 py-3">
@@ -340,45 +232,6 @@ export function FounderPanel({ companyId }: { companyId: CompanyId }) {
             </ul>
           </>
         )}
-      </Card>
-
-      <Card
-        title="Staff & payroll"
-        sub="Attendance from GeoAttend."
-        empty={!outletName ? 'No attendance feed for this business.' : !m.att.length ? `${outletName} has no outlet in GeoAttend yet, so there is no attendance data.` : undefined}
-      >
-        {m.att.length > 0 && (() => {
-          const w = last(m.att, 7)
-          const tot = w.reduce((t, r) => t + num(r.staff_total), 0)
-          const pres = w.reduce((t, r) => t + num(r.present), 0)
-          const abs = w.reduce((t, r) => t + num(r.absent), 0)
-          const late = w.reduce((t, r) => t + num(r.late), 0)
-          return (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Stat v={pct(tot ? (100 * pres) / tot : null)} l="Present, last 7 days" note={`${w.length} days to ${w[w.length - 1].date_ist}`} />
-              <Stat v={pct(tot ? (100 * abs) / tot : null)} l="Absent" />
-              <Stat v={pct(tot ? (100 * late) / tot : null)} l="Late" />
-            </div>
-          )
-        })()}
-        <p className="mt-4 rounded-xl bg-[var(--bg-soft)] px-4 py-3 text-xs text-[var(--ink-soft)]">
-          Payroll cost: no data source yet. To connect it, share a monthly salary sheet per outlet (name-free totals are enough: month, outlet, gross pay) and payroll % of sales will show here.
-        </p>
-      </Card>
-
-      <Card title="Marketing return" sub="Follower growth against sales is under Revenue vs Social.">
-        <p className="rounded-xl bg-[var(--bg-soft)] px-4 py-3 text-xs text-[var(--ink-soft)]">
-          Ad spend and cost per customer: no data source yet. To connect it, add monthly ad spend per business (a sheet row is enough), or connect Instagram and Meta Ads Insights. Until then no return figure is shown.
-        </p>
-      </Card>
-
-      <Card title="Catering pipeline & compliance" sub="Needs sources the sheet does not have.">
-        <div className="space-y-3 text-xs text-[var(--ink-soft)]">
-          {companyId === 'embassyC' && (
-            <p className="rounded-xl bg-[var(--bg-soft)] px-4 py-3">Catering tenders and orders: no data source yet. To connect it, share a list of enquiries and confirmed events (date, client type, value, status) and the pipeline will show here.</p>
-          )}
-          <p className="rounded-xl bg-[var(--bg-soft)] px-4 py-3">Licences and compliance (FSSAI, fire, liquor, pest control): no data source yet. To connect it, share a register with licence, outlet and expiry date, and expiry alerts will show here.</p>
-        </div>
       </Card>
     </div>
   )

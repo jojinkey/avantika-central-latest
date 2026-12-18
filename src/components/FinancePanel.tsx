@@ -1,66 +1,30 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { CompanyId, DateRangePreset } from '../data/types'
-import { SHEET_ID, channelSplit, tenderSplit, SOURCE_TABS, captureLabel, fetchTab, formatINR, outletFor, summarize } from '../data/sheet'
+import type { DateRange } from '../data/sheet'
+import { channelSplit, tenderSplit, SOURCE_TABS, captureLabel, fetchTab, formatINR, outletFor, summarize } from '../data/sheet'
 import type { SheetRow } from '../data/sheet'
 import { useSheet } from '../context/SheetContext'
 
 const CARD = 'rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5'
 
+/** One line: when the finance sheet was last captured, and whether that is late. */
 export function SheetBanner() {
   const s = useSheet()
   const stamp = s.refreshStatus.find((r) => r.module === 'Finance/GST/channel/tender')?.last_successful_capture_local
+  const m = stamp?.match(/(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/)
+  const when = m ? `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`))}, ${m[4]}` : stamp
+  const late = !s.error && captureLabel(s.refreshStatus) === 'Source snapshot overdue'
   return (
-    <section className={`${CARD} mx-auto my-4 max-w-7xl text-xs text-[var(--ink-soft)]`} aria-live="polite">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <strong className="text-[var(--ink)]">
-            {s.loading ? 'Connecting to finance sheet…' : s.error ? 'Finance connection needs attention' : 'Google Sheets · Petpooja finance'}
-          </strong>
-          <p className="mt-1">Source schedule: every 4 hours · Website checks every 5 minutes while open · Dates: Asia/Kolkata</p>
-        </div>
-        <button type="button" onClick={s.refresh} disabled={s.refreshing} className="rounded-xl border border-[var(--line)] px-4 py-2 disabled:opacity-50">
-          {s.refreshing ? 'Checking…' : 'Refresh now'}
-        </button>
-      </div>
-      {s.error && (
-        <p role="alert" className="mt-2 text-[var(--crimson)]">
-          {s.error}. {s.fetchedAt ? 'Showing the last successful snapshot.' : 'Finance values remain unavailable until the sheet responds.'}
-        </p>
-      )}
-      {s.fetchedAt && (
-        <p className="mt-2">
-          Website last checked: {new Date(s.fetchedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST. This is the fetch time, not the source capture time.
-        </p>
-      )}
-      {s.fetchedAt && (
-        <p className="mt-1 font-medium">
-          {captureLabel(s.refreshStatus)} · {stamp || 'No capture stamp reported'}
-        </p>
-      )}
-      <details className="mt-3">
-        <summary className="cursor-pointer font-medium">Source capture times &amp; coverage</summary>
-        <div className="mt-3 space-y-3">
-          {s.refreshStatus.map((r) => (
-            <div key={r.module}>
-              <strong>{r.module}</strong> · {r.state}
-              <br />
-              Capture: {r.last_successful_capture_local || 'See module records'}
-              <br />
-              <span>{r.notes}</span>
-            </div>
-          ))}
-          <p>
-            Total Sales comes from FinanceDaily.total_sales (Growth business dates), matching Petpooja. Net sales excludes taxes and charges. Missing dates are unknown; partial days and incomplete periods cannot establish growth. Recorded expenses are not total costs or profit. Health, targets, attendance, and settlements are unavailable in this source.
-          </p>
-          <p>
-            Embassy Catering has no verified outlet mapping. Outlet 457511 remains under its source restaurant name. ARIGATO and Basque Store have no exported finance rows; group totals cover observed outlets only.
-          </p>
-          <a className="underline" href={`https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`} target="_blank" rel="noreferrer">
-            Open source workbook ↗
-          </a>
-        </div>
-      </details>
-    </section>
+    <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-end gap-x-3 pt-2 text-xs text-[var(--ink-soft)] sm:px-6 lg:px-8" aria-live="polite">
+      {s.error && <span role="alert" className="text-[var(--crimson)]">Sheet not reachable{s.fetchedAt ? ', showing the last figures' : ''}</span>}
+      <span>
+        {s.loading ? 'Loading…' : `Last updated ${when || 'time not reported'}`}
+        {late && <b className="font-semibold text-[var(--crimson)]"> · overdue</b>}
+      </span>
+      <button type="button" onClick={s.refresh} disabled={s.refreshing} aria-label="Refresh now" title="Refresh now" className="h-10 w-10 rounded-full border border-[var(--line)] bg-[var(--surface)] text-base disabled:opacity-50">
+        <span className={`inline-block ${s.refreshing ? 'motion-safe:animate-spin' : ''}`}>↻</span>
+      </button>
+    </div>
   )
 }
 
@@ -93,9 +57,9 @@ function Bars({ data }: { data: { label: string; sub: string; value: number }[] 
   const [hover, setHover] = useState<number | null>(null)
   const max = Math.max(1, ...data.map((d) => d.value))
   return (
-    <div className="mt-4 flex h-[220px] items-end gap-1.5">
+    <div className="mt-4 flex h-[220px] items-end gap-0.5 sm:gap-1.5">
       {data.map((d, i) => (
-        <div key={d.sub} className="group relative flex h-full flex-1 flex-col items-center justify-end" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+        <div key={d.sub} className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
           {hover === i && (
             <div className="pointer-events-none absolute -top-8 z-30 whitespace-nowrap rounded border border-[var(--line)] bg-[var(--surface)] px-2 py-0.5 text-[10px] shadow">
               <span className="font-semibold text-[var(--ink)]">{formatINR(d.value)}</span> <span className="text-[var(--ink-faint)]">({d.sub})</span>
@@ -109,9 +73,9 @@ function Bars({ data }: { data: { label: string; sub: string; value: number }[] 
   )
 }
 
-export function FinancePanel({ companyId, preset = 'this_month', compact = false }: { companyId?: CompanyId; preset?: DateRangePreset; compact?: boolean }) {
+export function FinancePanel({ companyId, outletId, preset = 'this_month', compact = false }: { companyId?: CompanyId; outletId?: string; preset?: DateRangePreset | DateRange; compact?: boolean }) {
   const s = useSheet()
-  const outlet = companyId ? outletFor(companyId) : undefined
+  const outlet = outletId ?? (companyId ? outletFor(companyId) : undefined)
   const unmapped = !!companyId && !outlet
   const days = unmapped ? [] : s.days
   const cur = useMemo(() => summarize(days, outlet, preset), [days, outlet, preset])
@@ -161,11 +125,7 @@ export function FinancePanel({ companyId, preset = 'this_month', compact = false
           Total Sales {formatINR(cur.totalSales)} = Net sales {formatINR(cur.netSales)} + tax {formatINR(cur.tax)} + other charges / rounding (net) {formatINR(cur.chargesAndRounding)}. Discounts are already deducted from net sales.
         </p>
       )}
-      {compact && (
-        <p className="text-xs text-[var(--ink-soft)]">
-          Observed group totals include the separate Embassy / Flavor Palate restaurant (457511). Embassy Catering is unlinked. {today.partialDays > 0 ? 'Today is partial.' : 'Missing records remain unknown.'}
-        </p>
-      )}
+      {compact && today.partialDays > 0 && <p className="text-xs text-[var(--ink-soft)]">Today is partial.</p>}
       {!compact && (
         <>
           <p className="text-xs text-[var(--ink-soft)]">

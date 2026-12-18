@@ -1,0 +1,160 @@
+// Test inputs only; nothing here is shipped or shown in the app.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { businessDate, costPerLead, dayCount, firstSeen, inr, personDays, staffArea, stages } from '../src/data/feeds.ts'
+import { billTarget, rankOf, recentOffers, reviewsAbout, topCompetitors } from '../src/data/kpis.ts'
+import { feedHandler } from '../netlify/functions/_feeds.mjs'
+import { makeSession, COOKIE } from '../netlify/functions/_auth.mjs'
+
+test('business date turns over at 06:00 IST', () => {
+  assert.equal(businessDate(new Date('2026-12-10T19:30:00Z')), '2026-12-10') // 01:00 IST on the 11th
+  assert.equal(businessDate(new Date('2026-12-11T00:31:00Z')), '2026-12-11') // 06:01 IST
+})
+
+test('money uses Indian grouping with no decimals', () => {
+  assert.equal(inr(1234567.8).replace(/\s/g, ''), '₹12,34,568')
+  assert.equal(inr(null), '—')
+})
+
+test('a repeat phone number counts once, on the day first seen', () => {
+  const got = firstSeen([{ date: '2026-12-05', phone: '+91 98111 11111' }, { date: '2026-11-30', phone: '9811111111' }, { date: '2026-12-02', phone: '12' }])
+  assert.deepEqual(got.map((r) => r.date), ['2026-11-30'])
+})
+
+test('cost per lead never mixes months and stays empty without leads or spend', () => {
+  const spend = [{ month: '2026-12', outlet_id: '457505', channel: 'Meta', spend_inr: '1,000' }]
+  const leads = [{ date: '2026-12-01', outlet_id: 'Kampai', source: 'ig' }, { date: '2026-11-30', outlet_id: '457505', source: 'fb' }]
+  assert.equal(costPerLead(spend, leads, '2026-12', 'kampai', 'Meta'), 1000)
+  assert.equal(costPerLead(spend, leads, '2026-11', 'kampai'), null)
+  assert.equal(costPerLead(spend, [], '2026-12'), null)
+})
+
+test('stages keep the sheet labels and age from stage_updated_on', () => {
+  const s = stages([{ stage: 'Followup', stage_updated_on: '2026-12-06', date: '2026-01-01' }], '2026-12-10')
+  const f = s.find((x) => x.label === 'Followup')!
+  assert.deepEqual([f.count, f.avgDays], [1, 4])
+})
+
+test('late is over 10 minutes after shift start, across midnight; rostered with no clock-in is absent', () => {
+  const roster = ['A', 'B', 'C'].map((n) => ({ date: '2026-12-10', outlet_id: '457505', staff_name: n, shift_start: n === 'B' ? '23:55' : '18:00', shift_end: '02:00' }))
+  const att = [
+    { date: '2026-12-10', outlet_id: 'Kampai', staff_name: 'A', clock_in: '6:10 PM', clock_out: '01:00', status: 'present' },
+    { date: '2026-12-10', outlet_id: 'Kampai', staff_name: 'B', clock_in: '00:10', clock_out: '02:00', status: 'present' },
+  ]
+  const p = personDays(att, roster, '2026-12-10')
+  const by = (n: string) => p.find((x) => x.name === n)!
+  assert.deepEqual([by('A').late, by('A').earlyOut], [false, true])
+  assert.equal(by('B').late, true)
+  assert.equal(by('C').absent, true)
+  assert.equal(dayCount('kampai', '2026-12-10', p, [])?.present, 2)
+})
+
+test('future shifts and a roster without attendance are not absences', () => {
+  const shift = (date: string) => ({ date, outlet_id: '457505', staff_name: 'A', shift_start: '12:00' })
+  const mark = { date: '2026-12-10', outlet_id: '457505', staff_name: 'B', clock_in: '11:00' }
+  assert.equal(personDays([], [shift('2026-12-10')], '2026-12-10')[0].absent, false)
+  const p = personDays([mark], [shift('2026-12-11')], '2026-12-10')
+  assert.equal(p.find((x) => x.name === 'A')!.absent, false)
+})
+
+test('personal feeds need a session and a private workbook', async () => {
+  process.env.DASH_SESSION_SECRET = 'x'.repeat(40)
+  delete process.env.DASH_GOOGLE_SA_JSON
+  delete process.env.DASH_PEOPLE_SHEET_ID
+  const run = feedHandler('Leads')
+  assert.equal((await run(new Request('https://h/api/leads'))).status, 401)
+  const res = await run(new Request('https://h/api/leads', { headers: { cookie: `${COOKIE}=${makeSession()}` } }))
+  assert.equal(res.status, 503)
+})
+
+test('kitchen and floor come from the department, else the role', () => {
+  assert.deepEqual(['Commis', 'Kitchen Steward', 'Steward', 'Captain', 'Accountant'].map((r) => staffArea(r)), ['Kitchen', 'Kitchen', 'Floor', 'Floor', 'Other'])
+  assert.equal(staffArea('Manager', 'Kitchen'), 'Kitchen')
+})
+
+test('competitors: seven within 3 km, three more within 10 km, none beyond', () => {
+  const row = (i: number, km: number) => ({ as_of: '2026-12-01', name: `P${i}`, distance_km: String(km), google_rating: String(5 - i / 10) })
+  const got = topCompetitors([...Array.from({ length: 9 }, (_, i) => row(i, 2)), row(9, 5), row(10, 8), row(11, 10), row(12, 9), row(13, 12)])
+  assert.deepEqual([got.near.length, got.far.map((p) => p.name)], [7, ['P9', 'P10', 'P11']])
+  assert.deepEqual(rankOf({ name: 'us', km: null, google: 4.75, reviews: null, zomato: null }, got.near, 'google'), { rank: 4, of: 8 })
+})
+
+test('offers count if they ran in the last 30 days', () => {
+  const rows = [{ start_date: '2026-10-01', end_date: '2026-11-01' }, { start_date: '2026-11-01', end_date: '2026-11-20' }, { start_date: '2026-12-01', end_date: '' }, { start_date: '2026-12-20', end_date: '' }]
+  assert.deepEqual(recentOffers(rows, '2026-12-11').map((r) => r.start_date), ['2026-11-01', '2026-12-01'])
+})
+
+test('a customer info target is 40% of bills; reviews are found by tag or word', () => {
+  assert.equal(billTarget(831), 333)
+  assert.equal(reviewsAbout([{ categories: 'Service; Menu', text: 'x' }, { text: 'The service was slow' }, { text: 'servicewise fine' }], 'service').length, 2)
+})
+
+import { resolveTargets, KPI_DEFAULTS } from '../src/data/kpiTargets.ts'
+import { validateKpiTarget } from '../netlify/functions/_targets.mjs'
+
+test('saved KPI targets: latest row wins, bad rows and other outlets ignored, defaults otherwise', () => {
+  const rows = [
+    { outlet_id: '80706', kpi: 'customer_info_pct', value: '50', set_at: '2026-12-01T10:00:00+05:30' },
+    { outlet_id: '80706', kpi: 'customer_info_pct', value: '55', set_at: '2026-12-05T10:00:00+05:30' },
+    { outlet_id: '80706', kpi: 'google_rating_bar', value: '9', set_at: '2026-12-06T10:00:00+05:30' },
+    { outlet_id: '80706', kpi: 'zomato_rating_bar', value: '', set_at: '2026-12-06T10:00:00+05:30' },
+    { outlet_id: '150385', kpi: 'feedbacks_pct', value: '70', set_at: '2026-12-06T10:00:00+05:30' },
+  ]
+  const { targets } = resolveTargets(rows, '80706')
+  assert.equal(targets.customer_info_pct, 55)
+  assert.equal(targets.google_rating_bar, KPI_DEFAULTS.google_rating_bar)
+  assert.equal(targets.zomato_rating_bar, KPI_DEFAULTS.zomato_rating_bar)
+  assert.equal(targets.feedbacks_pct, 40)
+})
+
+test('KPI target writes accept only plain in-range numbers for known outlets and KPIs', () => {
+  const now = new Date('2026-12-04T05:00:00Z')
+  const ok = validateKpiTarget({ outlet_id: '457511', kpi: 'google_rating_bar', value: 4.4 }, now)
+  assert.equal(ok.ok, true)
+  assert.deepEqual(ok.row.slice(0, 3), ['457511', 'google_rating_bar', '4.4'])
+  for (const bad of [
+    { outlet_id: '1', kpi: 'feedbacks_pct', value: 40 },
+    { outlet_id: '80706', kpi: 'constructor', value: 40 },
+    { outlet_id: '80706', kpi: 'feedbacks_pct', value: '=1+1' },
+    { outlet_id: '80706', kpi: 'feedbacks_pct', value: 40.5 },
+    { outlet_id: '80706', kpi: 'feedbacks_pct', value: 0 },
+    { outlet_id: '80706', kpi: 'feedbacks_pct', value: 101 },
+    { outlet_id: '80706', kpi: 'zomato_rating_bar', value: 5.5 },
+  ]) assert.equal(validateKpiTarget(bad as never, now).ok, false, JSON.stringify(bad))
+})
+
+import { rangeCounts, namesWith, spendByCategory, reportsByType, datesBetween, WALLET } from '../src/data/feeds.ts'
+import { zomatoSplit } from '../src/data/kpis.ts'
+import { isRemovedRow } from '../src/data/founder.ts'
+
+test('attendance over a range counts shifts and lists names with their count', () => {
+  const day = (date: string, name: string, clock: string) => ({ date, outlet_id: '80706', staff_name: name, role: 'Server', clock_in: clock, status: clock ? 'present' : 'absent' })
+  const people = personDays([day('2026-12-01', 'Asha', '18:00'), day('2026-12-02', 'Asha', '18:00'), day('2026-12-02', 'Ravi', '')], [], '2026-12-02')
+  const r = rangeCounts('elan', datesBetween('2026-12-01', '2026-12-02'), people, [])!
+  assert.deepEqual([r.days, r.present, r.absent, r.staff], [2, 2, 1, 2])
+  assert.deepEqual(namesWith(people, 'present'), ['Asha ×2'])
+  assert.deepEqual(namesWith(people, 'absent'), ['Ravi'])
+})
+
+test('spend by category: blank Meta and Google rows are wallet top-ups, others keep their own name', () => {
+  const s = (channel: string, category: string, spend_inr: string) => ({ month: '2026-12', outlet_id: '80706', channel, category, spend_inr })
+  const out = spendByCategory([s('meta', '', '100'), s('google', 'Wallet top up', '50'), s('other', 'decoration', '30'), s('other', 'Flyers', '5'), s('other', '', '7')], '2026-12')
+  assert.deepEqual(out.map((r) => [r.label, r.value]), [[WALLET, 150], ['Decoration', 30], ['Media shoot', null], ['Flyers', 5], ['Not categorised', 7]])
+})
+
+test('report types, Zomato dine-in against delivery, and the removed location', () => {
+  const rows = [{ date: '2026-12-02', outlet_id: '80706', report: 'Opening', status: 'filled' }, { date: '2026-12-02', outlet_id: '80706', report: 'Opening', status: 'missed' }]
+  const [opening, closing] = reportsByType(rows, 'elan', '2026-12-01', '2026-12-03')
+  assert.deepEqual([opening.filled, opening.missed, closing.filled], [1, 1, null])
+  const z = zomatoSplit([{ name: 'Zomato Delivery', rating: 3.5, count: 10 }, { name: 'Zomato Dining', rating: 4.4, count: 5 }])
+  assert.deepEqual([z.dineIn?.rating, z.delivery?.rating], [4.4, 3.5])
+  assert.equal(isRemovedRow({ business: 'Kampai DLF Promenade' }), true)
+  assert.equal(isRemovedRow({ business: 'Embassy Promenade Mall' }), false)
+})
+
+test('incidents are the filled Incident reports in the dates, newest first', async () => {
+  const { incidentRows } = await import('../src/data/feeds.ts')
+  const r = (date: string, report: string, status: string) => ({ date, outlet_id: '80706', report, status })
+  const out = incidentRows([r('2026-12-02', 'Incident', 'filled'), r('2026-12-05', 'Incident', 'filled'), r('2026-12-03', 'Incident', 'missed'), r('2026-12-04', 'Opening', 'filled'), r('2026-11-30', 'Incident', 'filled')], 'elan', '2026-12-01', '2026-12-31')
+  assert.deepEqual(out.map((x) => x.date), ['2026-12-05', '2026-12-02'])
+})

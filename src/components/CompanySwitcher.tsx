@@ -2,13 +2,14 @@ import { useState, useRef, useEffect } from 'react'
 import type { CompanyId } from '../data/types'
 import { COMPANIES } from '../data/brands'
 
-export type ActiveView = 'portfolio' | 'company' | 'god_view' | 'comparison'
+export type ActiveView = 'portfolio' | 'company' | 'god_view' | 'comparison' | 'health' | 'competitors'
 
 interface CompanySwitcherProps {
   currentView: ActiveView
   currentCompanyId: CompanyId
   onSelectCompany: (id: CompanyId) => void
   onSelectView: (view: ActiveView) => void
+  onBrandHealth: () => void
 }
 
 export function CompanySwitcher({
@@ -16,6 +17,7 @@ export function CompanySwitcher({
   currentCompanyId,
   onSelectCompany,
   onSelectView,
+  onBrandHealth,
 }: CompanySwitcherProps) {
   const [open, setOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -34,9 +36,13 @@ export function CompanySwitcher({
     currentView === 'portfolio'
       ? 'Constellation Hub'
       : currentView === 'god_view'
-      ? 'God View (Portfolio)'
+      ? 'God View'
       : currentView === 'comparison'
-      ? 'Company Comparison'
+      ? 'Comparison'
+      : currentView === 'health'
+      ? 'Brand Health'
+      : currentView === 'competitors'
+      ? 'Competitors'
       : COMPANIES[currentCompanyId]?.name || 'Select Company'
 
   return (
@@ -44,11 +50,11 @@ export function CompanySwitcher({
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] px-4 py-1.5 text-xs font-medium text-[var(--ink)] shadow-sm hover:border-[var(--gold)] focus:outline-none focus:ring-1 focus:ring-[var(--gold)] transition-all"
+        className="inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] px-2.5 sm:px-4 py-1.5 text-xs font-medium text-[var(--ink)] shadow-sm hover:border-[var(--gold)] focus:outline-none focus:ring-1 focus:ring-[var(--gold)] transition-all"
         aria-expanded={open}
       >
-        <span className="inline-block h-2 w-2 rounded-full bg-[#ad8143]" />
-        <span className="text-[11px] font-semibold tracking-[0.14em] uppercase text-[var(--ink)]">
+        <span className="hidden sm:inline-block h-2 w-2 rounded-full bg-[#ad8143]" />
+        <span className="text-[11px] font-semibold tracking-[0.04em] sm:tracking-[0.14em] uppercase truncate max-w-[7.25rem] sm:max-w-none text-[var(--ink)]">
           {currentLabel}
         </span>
         <svg
@@ -123,7 +129,37 @@ export function CompanySwitcher({
               <span>⇄</span>
               <span>Company Comparison</span>
             </span>
-            <span className="text-[9.5px] text-[var(--sage)] font-semibold">4 Brands</span>
+            <span className="text-[9.5px] text-[var(--sage)] font-semibold">5 Brands</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onBrandHealth()
+              setOpen(false)
+            }}
+            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition-colors ${currentView === 'health' ? 'bg-[var(--gold-soft)] font-semibold text-[var(--ink)]' : 'text-[var(--ink)] hover:bg-[var(--bg-soft)]'}`}
+          >
+            <span className="flex items-center gap-2">
+              <span>♡</span>
+              <span>Brand Health</span>
+            </span>
+            <span className="text-[9.5px] text-[var(--ink-soft)] font-semibold">Reviews</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onSelectView('competitors')
+              setOpen(false)
+            }}
+            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition-colors ${currentView === 'competitors' ? 'bg-[var(--gold-soft)] font-semibold text-[var(--ink)]' : 'text-[var(--ink)] hover:bg-[var(--bg-soft)]'}`}
+          >
+            <span className="flex items-center gap-2">
+              <span>◎</span>
+              <span>Competitor Analysis</span>
+            </span>
+            <span className="text-[9.5px] text-[var(--ink-soft)] font-semibold">Top 10</span>
           </button>
 
           <div className="my-2 border-t border-[var(--line)]" />
@@ -131,7 +167,7 @@ export function CompanySwitcher({
           <div className="px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.24em] text-[var(--ink-faint)]">
             Direct Brand Workspaces
           </div>
-          {(['basque', 'kampai', 'embassyR', 'embassyC'] as CompanyId[]).map((id) => {
+          {(['basque', 'kampai', 'elan', 'vasantkunj', 'embassyC'] as CompanyId[]).map((id) => {
             const comp = COMPANIES[id]
             const isSelected = currentView === 'company' && currentCompanyId === id
             return (
